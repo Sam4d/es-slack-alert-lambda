@@ -1,0 +1,22 @@
+name: Unit Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      # Check out repository code
+      - uses: actions/checkout@v4
+
+      # Set up Python 3.13 (zero pip install step needed - stdlib only)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Run offline unit & integration tests
+      - name: Run unit test suite
+        run: python -m unittest -v test_lambda.py

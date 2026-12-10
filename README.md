@@ -1,6 +1,6 @@
 # Elasticsearch Threshold Slack Monitor (AWS Lambda)
 
-Lightweight, zero-dependency Python AWS Lambda service triggered every **15 minutes** by **Amazon EventBridge**. Takes a ~1 KB live `_nodes/stats` snapshot from Elasticsearch and posts an alert to Slack whenever any node crosses the configured usage threshold (default `75%`).
+Lightweight, zero-dependency Python AWS Lambda service triggered every **15 minutes** by **Amazon EventBridge**. Takes a ~1 KB live `_nodes/stats` snapshot from Elasticsearch and posts an alert to Slack **only** when a node crosses (`>`) the configured usage threshold (default `75%`) — healthy metrics and healthy nodes are omitted, and Slack is not pinged when all metrics are normal.
 
 ## Monitored Metrics
 1. **CPU Load (`%`)** — Linux `1m` load average normalized by node `allocated_processors`
@@ -29,6 +29,10 @@ Thresholds can be tuned anytime in AWS Lambda settings with **zero code redeploy
 ```bash
 # Run offline unit tests
 python3 -m unittest -v test_lambda.py
+
+# Load local .env into shell (no python-dotenv used to keep Lambda zero-dependency)
+cp .env.example .env  # edit .env with your SLACK_WEBHOOK_URL first
+set -a && source .env && set +a
 
 # Run against a local Elasticsearch node (force alert at 1%)
 THRESHOLD_PCT=1 python3 lambda_function.py

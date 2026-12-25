@@ -1,23 +1,30 @@
 # Elasticsearch alerts for Slack
 
-This Python function checks Elasticsearch node health on AWS Lambda. An EventBridge schedule runs it every 15 minutes. It uses only the Python standard library.
+An AWS Lambda function checks every Elasticsearch node on a schedule. If several nodes cross their limits, the team gets one Slack message listing the affected nodes and metrics. Healthy checks stay silent.
 
-| What happens during a check | What Slack receives |
-| --- | --- |
-| All metrics are at or below their thresholds | No message |
-| One or more metrics exceed their thresholds | One message listing the affected nodes and metrics |
-| The cluster is unreachable or the request times out | An outage alert |
+![Read → Compare → Notify](docs/workflow.svg)
 
-The default threshold is **75%**. You can override it for each metric. If Slack rate-limits a request or returns a server error, the function retries up to twice and honors the `Retry-After` header.
+## Run locally
 
-## Monitored Metrics
-1. **CPU Load (`%`)** — Linux `1m` load average normalized by node `allocated_processors`
-2. **CPU Usage (`%`)** — OS CPU utilization percentage
-3. **Heap Usage (`%`)** — JVM heap memory used percentage
-4. **Disk Usage (`%`)** — Used filesystem storage percentage
+Python 3.13 and its standard library are enough. The [three offline tests](test_lambda.py) simulate network responses, so they do not need a cluster, AWS account or Slack channel.
 
-## Configuration (Environment Variables)
-Thresholds can be tuned anytime in AWS Lambda settings with **zero code redeployment**:
+```bash
+git clone https://github.com/Sam4d/es-slack-alert-lambda.git
+cd es-slack-alert-lambda
+python3 -m unittest -v test_lambda.py
+```
+
+## How it works
+
+At the default limit, **75% stays silent and 76% triggers an alert**. A sustained breach can trigger another message on the next check. The function keeps no incident history.
+
+CPU load compares the one-minute load average with the number of allocated processors. It can exceed 100% when work queues up. CPU usage measures processor time in use. Heap usage measures memory used inside the Java virtual machine.
+
+The [handler](lambda_function.py) requests only the node fields it needs and retries temporary Slack delivery errors. A failed Elasticsearch request follows a separate warning path.
+
+## Configure a live check
+
+Set the limits in the Lambda environment. A per-metric setting takes priority over the shared limit.
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
@@ -31,28 +38,21 @@ Thresholds can be tuned anytime in AWS Lambda settings with **zero code redeploy
 | `ES_API_KEY` | No | — | Read-only Elasticsearch API Key (`monitor` cluster privilege) |
 | `ES_USER` / `ES_PASS` | No | — | Optional HTTP Basic Auth credentials |
 
-## Local Testing
+Copy [.env.example](.env.example) to `.env` locally and fill in a test cluster and channel. Keep credentials outside version control. The next command can send real messages.
+
 ```bash
-# Run offline unit tests
-python3 -m unittest -v test_lambda.py
-
-# Load local .env into shell (no python-dotenv used to keep Lambda zero-dependency)
-cp .env.example .env  # edit .env with your SLACK_WEBHOOK_URL first
-set -a && source .env && set +a
-
-# Run against a local Elasticsearch node (force alert at 1%)
-THRESHOLD_PCT=1 python3 lambda_function.py
+set -a
+source .env
+set +a
+python3 lambda_function.py
 ```
 
-## AWS Deployment (Lambda + EventBridge 15-Min Schedule)
-1. Build deployment bundle:
-   ```bash
-   python3 -m zipfile -c lambda_package.zip lambda_function.py
-   ```
-2. Create an **AWS Lambda** function (**Python 3.13**, `128 MB` memory, `15s` timeout) and upload `lambda_package.zip`.
-3. Add `ES_URL`, `SLACK_WEBHOOK_URL`, `ES_API_KEY`, and `THRESHOLD_PCT=75` under **Configuration → Environment variables**.
-4. Attach an **Amazon EventBridge** schedule trigger set to `rate(15 minutes)`.
+## Deploy to AWS
 
-## Resource usage
+```bash
+python3 -m zipfile -c lambda_package.zip lambda_function.py
+```
 
-The function requests only the fields it needs from `_nodes/os` and `_nodes/stats/os,jvm,fs`. It runs no searches and stores no metric history. At 15-minute intervals, a 30-day month has 2,880 scheduled checks.
+Upload the ZIP to a Python 3.13 Lambda function. Set `lambda_function.lambda_handler` as the handler, supply the environment variables and allow time for network retries. Confirm the function can reach both endpoints. Add an EventBridge schedule of `rate(15 minutes)` for 2,880 checks in a 30-day month.
+
+[Automated checks](.github/workflows/test.yml) · [Configuration example](.env.example)

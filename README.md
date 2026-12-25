@@ -1,14 +1,20 @@
-# Elasticsearch Threshold Slack Monitor (AWS Lambda)
+# Elasticsearch alerts for Slack
 
-Lightweight, zero-dependency Python AWS Lambda service triggered every **15 minutes** by **Amazon EventBridge**. Takes a ~1 KB live `_nodes/stats` snapshot from Elasticsearch and posts an alert to Slack **only** when a node crosses (`>`) the configured usage threshold (default `75%`) — healthy metrics and healthy nodes are omitted, and Slack is not pinged when all metrics are normal.
+This Python function checks Elasticsearch node health on AWS Lambda. An EventBridge schedule runs it every 15 minutes. It uses only the Python standard library.
+
+| What happens during a check | What Slack receives |
+| --- | --- |
+| All metrics are at or below their thresholds | No message |
+| One or more metrics exceed their thresholds | One message listing the affected nodes and metrics |
+| The cluster is unreachable or the request times out | An outage alert |
+
+The default threshold is **75%**. You can override it for each metric. If Slack rate-limits a request or returns a server error, the function retries up to twice and honors the `Retry-After` header.
 
 ## Monitored Metrics
 1. **CPU Load (`%`)** — Linux `1m` load average normalized by node `allocated_processors`
 2. **CPU Usage (`%`)** — OS CPU utilization percentage
 3. **Heap Usage (`%`)** — JVM heap memory used percentage
 4. **Disk Usage (`%`)** — Used filesystem storage percentage
-
-Also sends an immediate `:warning:` Slack alert if the Elasticsearch endpoint is unreachable or times out.
 
 ## Configuration (Environment Variables)
 Thresholds can be tuned anytime in AWS Lambda settings with **zero code redeployment**:
@@ -47,7 +53,6 @@ THRESHOLD_PCT=1 python3 lambda_function.py
 3. Add `ES_URL`, `SLACK_WEBHOOK_URL`, `ES_API_KEY`, and `THRESHOLD_PCT=75` under **Configuration → Environment variables**.
 4. Attach an **Amazon EventBridge** schedule trigger set to `rate(15 minutes)`.
 
-## Operational Cost & Safety
-- **Read-only & lightweight:** Uses `filter_path` on `_nodes/os` and `_nodes/stats/os,jvm,fs` (~1 KB JSON response; zero search queries, zero metric storage).
-- **Zero supply-chain maintenance:** Uses Python's standard library only (`urllib.request`) — no external `pip` packages to patch.
-- **Estimated AWS cost:** `2,880` executions/month (`rate(15 minutes)`) = **$0.00/month** inside AWS Always-Free limits, or **< $0.01/month** on paid AWS accounts.
+## Resource usage
+
+The function requests only the fields it needs from `_nodes/os` and `_nodes/stats/os,jvm,fs`. It runs no searches and stores no metric history. At 15-minute intervals, a 30-day month has 2,880 scheduled checks.
